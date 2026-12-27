@@ -51,7 +51,11 @@ export class TitleScene {
   /** 0 on the title, 1 on the choice of scenarios; `view` follows it smoothly. */
   private goal = 0;
   private view = 0;
-  private readonly still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  /**
+   * With "reduce motion" set on the device the geologist still digs, a small movement in one place, but the camera
+   * and the sky keep still: those are the movements that make people dizzy.
+   */
+  private readonly calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   constructor(private readonly canvas: HTMLCanvasElement, avatar: Avatar, land: Landscape | null) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
@@ -99,17 +103,16 @@ export class TitleScene {
     this.addSky();
     this.resize();
     window.addEventListener("resize", this.onResize);
+    // iPhones do not always tell of every return to the page in the same way.
     document.addEventListener("visibilitychange", this.onVisible);
+    window.addEventListener("pageshow", this.onVisible);
+    window.addEventListener("focus", this.onVisible);
     this.pose();
-    if (this.still) this.renderer.render(this.scene, this.camera);
-    else this.run();
+    this.run();
   }
 
-  private readonly onResize = () => {
-    this.resize();
-    if (this.still) this.renderer.render(this.scene, this.camera);
-  };
-  private readonly onVisible = () => (document.hidden ? this.stop() : this.still || this.run());
+  private readonly onResize = () => this.resize();
+  private readonly onVisible = () => (document.hidden ? this.stop() : this.run());
 
   private addLandscape(land: Landscape): void {
     const mesh = new THREE.Mesh(landscapeGeometry(land), new THREE.MeshLambertMaterial({ vertexColors: true }));
@@ -200,11 +203,7 @@ export class TitleScene {
   /** Moves the camera to the framing of the choice of scenarios, or back. */
   setPicking(on: boolean): void {
     this.goal = on ? 1 : 0;
-    if (this.still) {
-      this.view = this.goal;
-      this.pose();
-      this.renderer.render(this.scene, this.camera);
-    }
+    if (this.calm) this.view = this.goal;
   }
 
   private resize(): void {
@@ -221,10 +220,10 @@ export class TitleScene {
     // The figure and the block fill this much of the view.
     const distance = upright ? Math.max(2.5 / (2 * half * this.camera.aspect), 4.6 / (2 * half)) : 3.1 / (2 * half);
     const centre = upright ? new THREE.Vector3(0.36, 1.62, 0.4) : new THREE.Vector3(0.1 - 0.43 * this.camera.aspect, 1.42, 0.4);
-    const sway = this.still ? 0 : Math.sin(this.time * 0.35) * 0.09, e = this.view * this.view * (3 - 2 * this.view);
+    const sway = this.calm ? 0 : Math.sin(this.time * 0.35) * 0.09, e = this.view * this.view * (3 - 2 * this.view);
     const angle = -0.2 + sway, d = distance * (1 + 0.5 * e);
     this.camera.position.set(centre.x + Math.sin(angle) * d, centre.y + 0.35 + 1.6 * e, centre.z + Math.cos(angle) * d);
-    if (this.jolt > 0) this.camera.position.y += Math.sin(this.jolt * 90) * this.jolt * 0.12;
+    if (this.jolt > 0 && !this.calm) this.camera.position.y += Math.sin(this.jolt * 90) * this.jolt * 0.12;
     this.camera.lookAt(centre.x, centre.y + 0.9 * e, centre.z);
   }
 
@@ -251,11 +250,12 @@ export class TitleScene {
       this.ore.rotation.y = this.time * 2.4;
       this.ore.position.set(1.45 - 0.35 * Math.min(1, out * 3) - 0.9 * taken, 1.42 + 0.5 * Math.sin(Math.min(1, out * 3) * Math.PI) * 0.6 + 0.05 * Math.sin(this.time * 4), 0.62 + 0.5 * Math.min(1, out * 3));
     }
-    this.clouds.position.x = ((this.time * 0.5 + 27) % 54) - 27;
-    const a = this.time * 0.11 + 2.2;
+    const sky = this.calm ? 0 : this.time;
+    this.clouds.position.x = ((sky * 0.5 + 27) % 54) - 27;
+    const a = sky * 0.11 + 2.2;
     this.condor.position.set(-3 + 17 * Math.cos(a), 11.5 + 1.2 * Math.sin(a * 2), -30 + 8 * Math.sin(a));
     this.condor.rotation.set(0, -a - Math.PI / 2, 0);
-    const flap = 0.16 + 0.1 * Math.sin(this.time * 1.3) + (this.time % 9 < 1.5 ? 0.3 * Math.sin(this.time * 9) : 0);
+    const flap = 0.16 + 0.1 * Math.sin(sky * 1.3) + (sky % 9 < 1.5 ? 0.3 * Math.sin(sky * 9) : 0);
     this.wings.forEach((w, i) => (w.rotation.x = i ? -flap : flap));
     this.aim();
   }

@@ -12,7 +12,7 @@
 
 - The logo and the button show at once; the 3D scene fades in when it is ready, and without WebGL the title works without it.
 - After about a second and a half of slow frames the scene drops to one pixel per point, and then drops its shadows. It stops while the page is hidden.
-- With "reduce motion" set on the device, the scene is a still picture.
+- With "reduce motion" set on the device the geologist still digs, but the camera, the clouds and the condor keep still. The first version showed a still picture there, which looked broken.
 
 ## Checks
 
