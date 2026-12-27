@@ -5,42 +5,24 @@
 // a few sclerophyllous trees (quillay, peumo, litre) and small umbrella-shaped espinos among the shrubs.
 // Desert: none.
 //
-// Each tree is turned, leaned and tinted on its own, and it sways a little in the wind. Beside the student it has a
-// forking trunk and a crown of many clumps of leaves (see foliage.ts); some way off, a few boxes; farther away, a
-// trunk and one crown box, so that tens of thousands of trees stay cheap.
+// Each tree is turned, leaned and tinted on its own, and it sways a little in the wind. It has a forking
+// trunk and a crown of many clumps of leaves (see foliage.ts); far away, a picture of that same tree takes its
+// place (see planting.ts and pictures.ts), so that tens of thousands of trees stay cheap.
 
 import * as THREE from "three";
-import { type Grid, cellHash, heightAt } from "./blocks";
-import { type Part, type Vec3, crown, foliage, limb, merge, seeded } from "./foliage";
+import { type Grid, cellHash } from "./blocks";
+import { type Part, type Vec3, crown, limb, merge, seeded } from "./foliage";
+import { type Plant, Planting } from "./planting";
 import { type Species, stand, treeAt } from "./treeplaces";
 
 export type { Species };
-const SPECIES: Species[] = ["pine", "eucalyptus", "native", "sclerophyll", "espino"];
 
-export interface TreeSpot {
-  x: number;
-  y: number;
-  z: number;
-  species: Species;
-  /** Height in metres. */
-  height: number;
-  /** Turn about the vertical and lean, in radians. */
-  turn: number;
-  leanX: number;
-  leanZ: number;
-  /** Multiplies the vertex colours: a little variety from tree to tree. */
-  tint: [number, number, number];
-}
-
-/** Trees are drawn in full within CLOSE_TREES_M of the student, with fewer boxes up to NEAR_TREES_M, then simply. */
-export const CLOSE_TREES_M = 95;
-export const NEAR_TREES_M = 240;
-/** The near sets are refreshed when the student has moved this far. */
-const REFRESH_M = 35;
+/** Trees are models up to this distance from the eye, and pictures of the same models beyond it. */
+export const TREE_REACH_M = 130;
 
 /** Every tree of the land, the same each time for the same scenario. */
-export function treeSpots(grid: Grid): TreeSpot[] {
-  const spots: TreeSpot[] = [];
+export function treeSpots(grid: Grid): Plant<Species>[] {
+  const spots: Plant<Species>[] = [];
   const h = (ix: number, iy: number, salt: number) => cellHash(ix, iy, salt);
   for (let iy = 0; iy < grid.ny; iy++) {
     for (let ix = 0; ix < grid.nx; ix++) {
@@ -58,15 +40,16 @@ export function treeSpots(grid: Grid): TreeSpot[] {
       const range: Record<Species, [number, number]> = { pine: [17, 24], eucalyptus: [21, 29], native: [11, 18], sclerophyll: [5.5, 9.5], espino: [3, 5] };
       const [lo, hi] = range[species];
       const r = h(ix, iy, 10);
+      const height = lo + (hi - lo) * r;
       const lean = planted ? 0.03 : species === "espino" ? 0.12 : 0.08;
       const shade = 0.82 + 0.3 * h(ix, iy, 12);
       const warm = 0.94 + 0.12 * h(ix, iy, 13);
       spots.push({
         x,
         y,
-        z: heightAt(grid, x, y),
-        species,
-        height: lo + (hi - lo) * r,
+        kind: species,
+        width: height,
+        height,
         turn: 2 * Math.PI * h(ix, iy, 11),
         leanX: lean * (h(ix, iy, 14) - 0.5) * 2,
         leanZ: lean * (h(ix, iy, 15) - 0.5) * 2,
@@ -155,169 +138,8 @@ export function detailed(species: Species): THREE.BufferGeometry {
   }
 }
 
-/** The tree from some way off: a few boxes of leaves. */
-function middle(species: Species): THREE.BufferGeometry {
-  switch (species) {
-    case "pine": {
-      // A straight, bare trunk and a narrow crown of tiers, as in a plantation.
-      const bark = 0x7a6350, needles = 0x41623d, parts: Part[] = [{ size: [0.035, 0.62, 0.035], at: [0, 0.31, 0], colour: bark }];
-      const tiers = [[0.3, 0.5], [0.27, 0.62], [0.22, 0.73], [0.16, 0.83], [0.09, 0.93]] as const;
-      tiers.forEach(([w, y], i) => parts.push({ size: [w, 0.13, w], at: [0, y, 0], colour: i % 2 ? 0x4a6d47 : needles, leaves: true, turn: i % 2 ? Math.PI / 4 : 0 }));
-      return merge(parts);
-    }
-    case "eucalyptus": {
-      // A tall, pale trunk shedding its bark, and a high, open crown of a few hanging clumps.
-      const leaves = 0x7d9a74;
-      return merge([
-        { size: [0.03, 0.78, 0.03], at: [0, 0.39, 0], colour: 0xb9ae99 },
-        { size: [0.032, 0.18, 0.032], at: [0, 0.2, 0], colour: 0x8c7a62 },
-        { size: [0.018, 0.22, 0.018], at: [0.05, 0.74, 0], colour: 0xb9ae99, tilt: 0, turn: 0 },
-        { size: [0.16, 0.2, 0.13], at: [0.06, 0.86, 0.02], colour: leaves, leaves: true },
-        { size: [0.12, 0.17, 0.12], at: [-0.07, 0.8, -0.03], colour: 0x728f6b, leaves: true },
-        { size: [0.1, 0.14, 0.11], at: [0.01, 0.94, -0.05], colour: 0x8caa80, leaves: true },
-        { size: [0.09, 0.12, 0.08], at: [-0.03, 0.7, 0.07], colour: leaves, leaves: true },
-      ]);
-    }
-    case "native": {
-      // Mixed evergreen forest: a thick trunk forking into a broad, lumpy crown.
-      const bark = 0x65503e, leaf = 0x4d8040;
-      return merge([
-        { size: [0.06, 0.5, 0.06], at: [0, 0.25, 0], colour: bark },
-        { size: [0.035, 0.22, 0.035], at: [0.06, 0.52, 0], colour: bark, turn: 0, tilt: 0 },
-        { size: [0.03, 0.2, 0.03], at: [-0.05, 0.54, 0.03], colour: bark },
-        { size: [0.46, 0.28, 0.44], at: [0, 0.66, 0], colour: leaf, leaves: true },
-        { size: [0.3, 0.24, 0.28], at: [0.2, 0.62, 0.1], colour: 0x457539, leaves: true },
-        { size: [0.28, 0.22, 0.3], at: [-0.19, 0.6, -0.08], colour: 0x46773a, leaves: true },
-        { size: [0.26, 0.22, 0.24], at: [0.05, 0.6, -0.21], colour: 0x528644, leaves: true },
-        { size: [0.3, 0.2, 0.3], at: [-0.04, 0.84, 0.03], colour: 0x5f954c, leaves: true },
-        { size: [0.16, 0.12, 0.16], at: [0.1, 0.95, -0.04], colour: 0x6ba355, leaves: true },
-      ]);
-    }
-    case "sclerophyll": {
-      // Quillay, peumo or litre: a short trunk that splits, and a wide, dense, dark crown.
-      const bark = 0x74614e, leaf = 0x5e7541;
-      return merge([
-        { size: [0.09, 0.36, 0.09], at: [0, 0.18, 0], colour: bark },
-        { size: [0.06, 0.3, 0.06], at: [0.08, 0.42, 0], colour: bark, tilt: 0 },
-        { size: [0.05, 0.28, 0.05], at: [-0.07, 0.42, 0.03], colour: bark },
-        { size: [0.8, 0.32, 0.72], at: [0, 0.62, 0], colour: leaf, leaves: true },
-        { size: [0.5, 0.28, 0.46], at: [0.32, 0.56, 0.12], colour: 0x556a3a, leaves: true },
-        { size: [0.46, 0.26, 0.5], at: [-0.3, 0.58, -0.14], colour: 0x586d3a, leaves: true },
-        { size: [0.52, 0.22, 0.5], at: [0.02, 0.84, 0.02], colour: 0x6d844a, leaves: true },
-      ]);
-    }
-    case "espino": {
-      // A small tree with a crooked trunk and a flat, umbrella-shaped crown.
-      const bark = 0x55453a;
-      return merge([
-        { size: [0.08, 0.6, 0.08], at: [0.03, 0.3, 0], colour: bark, tilt: 0.12 },
-        { size: [0.06, 0.3, 0.06], at: [-0.1, 0.62, 0], colour: bark, tilt: -0.5 },
-        { size: [1.1, 0.16, 1.0], at: [0, 0.8, 0], colour: 0x7d8d47, leaves: true },
-        { size: [0.7, 0.12, 0.7], at: [0.08, 0.92, -0.05], colour: 0x8b9a4c, leaves: true, turn: Math.PI / 4 },
-      ]);
-    }
-  }
-}
-
-/** The tree from afar: a trunk and one crown box, narrower at the top, in units of height and crown width. */
-function simple(): THREE.BufferGeometry {
-  const g = merge([
-    { size: [0.14, 0.5, 0.14], at: [0, 0.25, 0], colour: 0x6b5a48, open: true },
-    { size: [1, 0.62, 1], at: [0, 0.69, 0], colour: 0xffffff },
-  ]);
-  const pos = g.getAttribute("position");
-  for (let i = 0; i < pos.count; i++) if (pos.getY(i) > 0.9) pos.setXYZ(i, pos.getX(i) * 0.66, pos.getY(i), pos.getZ(i) * 0.66);
-  return g;
-}
-
-/** Crown width over height, and the colour of a distant crown, by species. */
-const FAR: Record<Species, { width: number; colour: number }> = {
-  pine: { width: 0.26, colour: 0x466842 },
-  eucalyptus: { width: 0.18, colour: 0x7d9a74 },
-  native: { width: 0.5, colour: 0x50823f },
-  sclerophyll: { width: 0.85, colour: 0x5e7541 },
-  espino: { width: 1.0, colour: 0x7d8d47 },
-};
-
-export class Forest {
-  readonly group = new THREE.Group();
-  private readonly leaves = foliage(0.35, 0.035, 0.15);
-  private readonly far: THREE.InstancedMesh;
-  private readonly close = new Map<Species, THREE.InstancedMesh>();
-  private readonly near = new Map<Species, THREE.InstancedMesh>();
-  private readonly farMatrices: THREE.Matrix4[] = [];
-  private readonly nearSet = new Set<number>();
-  private last: { x: number; y: number; fine: boolean } | null = null;
-  private static readonly ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
-
-  constructor(readonly spots: TreeSpot[]) {
-    const material = this.leaves.material;
-    this.far = new THREE.InstancedMesh(simple(), material, Math.max(spots.length, 1));
-    this.far.count = spots.length;
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), colour = new THREE.Color();
-    spots.forEach((s, i) => {
-      const w = FAR[s.species].width * s.height;
-      m.compose(new THREE.Vector3(s.x, s.z, -s.y), q.setFromEuler(e.set(s.leanX, s.turn, s.leanZ)), new THREE.Vector3(w, s.height, w));
-      this.farMatrices.push(m.clone());
-      this.far.setMatrixAt(i, m);
-      colour.setHex(FAR[s.species].colour);
-      this.far.setColorAt(i, colour.setRGB(colour.r * s.tint[0], colour.g * s.tint[1], colour.b * s.tint[2]));
-    });
-    this.group.add(this.far);
-    for (const species of SPECIES) {
-      const total = spots.filter((s) => s.species === species).length;
-      if (!total) continue;
-      for (const [set, geometry] of [[this.close, detailed(species)], [this.near, middle(species)]] as const) {
-        const mesh = new THREE.InstancedMesh(geometry, material, total);
-        mesh.count = 0;
-        mesh.frustumCulled = false; // the instances move with the student; the mesh's own bounds would not
-        set.set(species, mesh);
-        this.group.add(mesh);
-      }
-    }
-    this.far.frustumCulled = false;
-  }
-
-  /** How many trees around the student are drawn better than the far ones. */
-  get nearCount(): number {
-    return this.nearSet.size;
-  }
-
-  /** Draws the trees around x, y in full (unless seen from high up) and the rest simply; cheap to call every frame. */
-  update(x: number, y: number, fine = true): void {
-    if (this.last && this.last.fine === fine && Math.hypot(x - this.last.x, y - this.last.y) < REFRESH_M) return;
-    this.last = { x, y, fine };
-    for (const mesh of [...this.close.values(), ...this.near.values()]) mesh.count = 0;
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), colour = new THREE.Color();
-    const r2 = NEAR_TREES_M ** 2, full2 = fine ? CLOSE_TREES_M ** 2 : 0;
-    this.spots.forEach((s, i) => {
-      const d2 = (s.x - x) ** 2 + (s.y - y) ** 2, near = d2 < r2;
-      if (near !== this.nearSet.has(i)) {
-        this.far.setMatrixAt(i, near ? Forest.ZERO : this.farMatrices[i]!);
-        if (near) this.nearSet.add(i);
-        else this.nearSet.delete(i);
-      }
-      if (!near) return;
-      const mesh = (d2 < full2 ? this.close : this.near).get(s.species)!;
-      const k = mesh.count++;
-      m.compose(new THREE.Vector3(s.x, s.z, -s.y), q.setFromEuler(e.set(s.leanX, s.turn, s.leanZ)), new THREE.Vector3(s.height, s.height, s.height));
-      mesh.setMatrixAt(k, m);
-      mesh.setColorAt(k, colour.setRGB(s.tint[0], s.tint[1], s.tint[2]));
-    });
-    this.far.instanceMatrix.needsUpdate = true;
-    for (const mesh of [...this.close.values(), ...this.near.values()]) {
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    }
-  }
-
-  /** The wind. */
-  animate(dt: number): void {
-    this.leaves.time.value += dt;
-  }
-
-  /** Plain crowns from now on, on a device too slow for the leaves. */
-  leavesOff(): void {
-    this.leaves.leavesOff();
-  }
+/** The trees of the land; null where there are none. */
+export function plantTrees(grid: Grid): Planting<Species> | null {
+  const spots = treeSpots(grid);
+  return spots.length ? new Planting(grid, spots, detailed, { reach: TREE_REACH_M, still: 0.35, sway: 0.035, leafM: 0.15 }) : null;
 }

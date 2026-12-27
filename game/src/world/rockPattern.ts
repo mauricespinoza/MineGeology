@@ -187,9 +187,15 @@ vec3 rockPattern(float kind, vec2 p) {
     return mix(vec3(0.72) * grit, block, 0.35 + 0.65 * gap) * tone;
   }
   if (k == 17) {
-    // Grass and low plants.
-    float g = rn(p * 25.0) * 0.6 + rn(p * 6.0) * 0.4;
-    return vec3(0.78 + 0.4 * g, 0.82 + 0.36 * g, 0.75 + 0.3 * g) * (0.9 + 0.2 * mottle);
+    // Grass: small tufts of many tones with dark gaps between them, drier here and greener there. The tufts melt
+    // away in the distance, finest first; the broad patches stay, so that far slopes do not turn plain.
+    float away = distance(vRockPos, cameraPosition);
+    float tuft = rh(floor(p * 3.2)), blade = rh(floor(p * vec2(11.0, 11.0)));
+    float patches = fbm(p * 0.13);
+    vec3 m = mix(vec3(0.84, 0.9, 0.8), vec3(1.16, 1.07, 0.92), smoothstep(0.3, 0.7, patches));
+    m *= mix(1.0, 0.89 + 0.22 * tuft, 1.0 - smoothstep(35.0, 140.0, away));
+    m *= mix(1.0, blade < 0.2 ? 0.82 : 0.93 + 0.16 * blade, 1.0 - smoothstep(10.0, 45.0, away));
+    return m;
   }
   if (k == 18) {
     // Fault zone: crushed rock. Angular fragments of every size, the small ones packed between the large,
@@ -242,6 +248,7 @@ export function addRockPatterns(material: THREE.MeshLambertMaterial): { enabled:
       {
         // Water keeps its ripples further out than the rock keeps its grain.
         float far = vPattern > 18.5 ? 160.0 : 45.0;
+        if (abs(vPattern - 17.0) < 0.5) far = 900.0; // so do the patches of the grass
         float fade = uPatterns * (1.0 - smoothstep(10.0, far, distance(vRockPos, cameraPosition)));
         if (fade > 0.0) {
           vec3 n = abs(vRockNormal);
@@ -252,7 +259,7 @@ export function addRockPatterns(material: THREE.MeshLambertMaterial): { enabled:
       }`,
     );
   };
-  material.customProgramCacheKey = () => "rock-patterns-5";
+  material.customProgramCacheKey = () => "rock-patterns-6";
   return {
     /** Seconds of animation, for the running water. */
     get time() {

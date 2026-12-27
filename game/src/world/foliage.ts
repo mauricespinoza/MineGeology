@@ -3,7 +3,6 @@
 //
 // The leaves are not a texture: the shader works them out from the position on the face, so they stay sharp at any
 // distance and zoom. Each clump shows small square leaves of many tones, dark gaps between them and a ragged edge.
-// Where a leaf would be smaller than a pixel they fade into the plain colour, so that far crowns do not shimmer.
 
 import * as THREE from "three";
 
@@ -125,77 +124,118 @@ export function crown(r: () => number, s: CrownShape): Part[] {
   return parts;
 }
 
-/** The foliage material, its wind, and the switch of its leaves for devices too slow for them. */
+/** What the plants need to know of the view, shared by all their materials. */
+export const VIEW = {
+  /** Height of the picture in device pixels. */
+  pixels: { value: 900 },
+  /** Shrinks the distances at which plants are drawn as models and grass blades grow, on a slow device. */
+  reach: { value: 1 },
+};
+
+/**
+ * Leaves, for any shader. `leafLevel` says how large to draw them: 0 as they are, 1 twice as wide and so on, so that
+ * a leaf always covers about two pixels, as far as the clump has room for a few; between two levels they blend. So a
+ * crown keeps the same leafy look at every distance instead of turning plain.
+ */
+export const LEAVES_VERTEX = `
+float leafLevel(vec2 face, float leavesAcross) {
+  float room = min(face.x, face.y);
+  return room > 0.0 ? clamp(min(log2(2.2 * leavesAcross), log2(room / 4.0)), 0.0, 3.0) : 0.0;
+}`;
+export const LEAVES_FRAGMENT = `
+float leafHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// x: below zero in the gaps along the ragged edge; y: tone; z: how yellow.
+vec3 leafAt(vec2 p, vec2 face) {
+  vec2 one = floor(p), seed = floor(face * 7.0);
+  float a = leafHash(one + seed), b = leafHash(floor(p / 3.0) + seed + 5.3);
+  vec2 edge = min(p, face - p);
+  float rim = min(edge.x, edge.y);
+  float cut = rim < 1.0 ? 0.5 : rim < 2.0 ? 0.16 : 0.0;
+  return vec3(a - cut, (a < 0.2 ? 0.58 : 0.82 + 0.42 * a) * (0.88 + 0.24 * b), step(0.86, a));
+}
+// Colour of the leaf at p on a face, both counted in leaves; alpha 0 where there is a gap.
+vec4 leafColour(vec2 p, vec2 face, float level) {
+  float s = exp2(-floor(level));
+  vec3 l = mix(leafAt(p * s, face * s), leafAt(p * s * 0.5, face * s * 0.5), fract(level));
+  vec2 spread = fwidth(p) * s;
+  float fade = 1.0 - smoothstep(0.7, 1.8, max(spread.x, spread.y)); // edge-on, leaves thinner than a pixel melt away
+  return vec4(mix(vec3(1.0), l.y * mix(vec3(1.0), vec3(1.14, 1.1, 0.92), l.z), fade), l.x + 1.0 - fade < 0.0 ? 0.0 : 1.0);
+}`;
+/** The pattern in which a plant's model and its far picture replace one another, pixel by pixel. */
+export const DITHER = `
+float dither(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }`;
+
+/** Share of a plant's reach (1 at the outer end) over which its model gives way to its picture. */
+export const BLEND_FROM = 0.78;
+
 export interface Foliage {
   material: THREE.MeshLambertMaterial;
   time: { value: number };
-  leavesOff(): void;
 }
 
 /**
  * A vertex-coloured material that draws leaves and sways a little in the wind: more toward the top of the plant,
  * out of step from one to the next. `still` is the height, as a part of the plant, below which nothing moves,
- * and `leafM` the side of one leaf in metres (the world is drawn large against the student, and so are its leaves).
+ * `leafM` the side of one leaf in metres (the world is drawn large against the student, and so are its leaves) and
+ * `reach` the distance in metres at which the plant has given way to its picture (see pictures.ts).
  */
-export function foliage(still: number, sway: number, leafM: number): Foliage {
+export function foliage(still: number, sway: number, leafM: number, reach: number): Foliage {
   const time = { value: 0 };
   const material = new THREE.MeshLambertMaterial({ vertexColors: true });
-  let leaves = true;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = time;
+    shader.uniforms.uPixels = VIEW.pixels;
+    shader.uniforms.uReach = VIEW.reach;
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", `#include <common>\nuniform float uTime;${leaves ? "\nattribute vec4 leaf;\nvarying vec2 vLeaf;\nflat varying vec2 vFace;" : ""}`)
+      .replace(
+        "#include <common>",
+        `#include <common>
+        uniform float uTime, uPixels, uReach;
+        attribute vec4 leaf;
+        varying vec2 vLeaf;
+        flat varying vec2 vFace;
+        flat varying vec2 vPlant; // level of the leaves, and how far the model has given way to its picture
+        ${LEAVES_VERTEX}`,
+      )
       .replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
         #ifdef USE_INSTANCING
-          ${leaves ? `float perMetre = length(instanceMatrix[1].xyz) / ${leafM.toFixed(3)};
+          float perMetre = length(instanceMatrix[1].xyz) / ${leafM.toFixed(3)};
           vLeaf = leaf.xy * perMetre;
-          vFace = leaf.zw * perMetre;` : ""}
+          vFace = leaf.zw * perMetre;
+          float away = distance(cameraPosition, instanceMatrix[3].xyz);
+          float pixelsPerMetre = projectionMatrix[1][1] * uPixels * 0.5 / max(away, 1.0);
+          vPlant = vec2(leafLevel(vFace, 1.0 / (pixelsPerMetre * ${leafM.toFixed(3)})), smoothstep(${BLEND_FROM}, 1.0, away / (uReach * ${reach.toFixed(1)})));
           float phase = instanceMatrix[3].x * 0.071 + instanceMatrix[3].z * 0.053;
           float bend = max(transformed.y - ${still.toFixed(3)}, 0.0);
           float gust = 0.6 + 0.4 * sin(uTime * 0.37 + phase * 0.3);
           transformed.x += bend * bend * ${sway.toFixed(4)} * gust * sin(uTime * 1.6 + phase);
           transformed.z += bend * bend * ${(sway * 0.71).toFixed(4)} * gust * sin(uTime * 1.25 + phase * 1.3);
+          if (vPlant.y >= 1.0) transformed = vec3(0.0); // nothing to draw: only its picture is left
         #endif`,
       );
-    if (!leaves) return;
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
         `#include <common>
         varying vec2 vLeaf;
         flat varying vec2 vFace;
-        float leafHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`,
+        flat varying vec2 vPlant;
+        ${LEAVES_FRAGMENT}
+        ${DITHER}`,
       )
       .replace(
         "#include <color_fragment>",
         `#include <color_fragment>
-        {
-          // vLeaf is the position on the face and vFace the size of the face, counted in leaves; both zero on wood.
-          vec2 spread = fwidth(vLeaf);
-          float fade = 1.0 - smoothstep(0.35, 1.1, max(spread.x, spread.y)); // leaves smaller than a pixel melt away
-          if (vFace.x > 0.0 && fade > 0.0) {
-            vec2 one = floor(vLeaf), seed = floor(vFace * 7.0);
-            float a = leafHash(one + seed), b = leafHash(floor(vLeaf / 3.0) + seed + 5.3);
-            vec2 edge = min(vLeaf, vFace - vLeaf);
-            float rim = min(edge.x, edge.y);
-            if (a < (rim < 1.0 ? 0.5 : rim < 2.0 ? 0.16 : 0.0) * fade) discard;
-            float tone = a < 0.2 ? 0.58 : 0.82 + 0.42 * a; // gaps in shade, leaves of many tones
-            vec3 leafTone = tone * (0.88 + 0.24 * b) * (a > 0.86 ? vec3(1.14, 1.1, 0.92) : vec3(1.0));
-            diffuseColor.rgb *= mix(vec3(1.0), leafTone, fade);
-          }
+        if (dither(gl_FragCoord.xy) < vPlant.y) discard;
+        vec4 leafy = leafColour(vLeaf, vFace, vPlant.x);
+        if (vFace.x > 0.0) { // zero on wood
+          if (leafy.a < 0.5) discard;
+          diffuseColor.rgb *= leafy.rgb;
         }`,
       );
   };
-  material.customProgramCacheKey = () => `foliage-1-${still}-${sway}-${leafM}-${leaves}`;
-  return {
-    material,
-    time,
-    leavesOff() {
-      if (!leaves) return;
-      leaves = false;
-      material.needsUpdate = true;
-    },
-  };
+  material.customProgramCacheKey = () => `foliage-2-${still}-${sway}-${leafM}-${reach}`;
+  return { material, time };
 }

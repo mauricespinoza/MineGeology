@@ -1,10 +1,12 @@
 // Shrubs and trees: where they stand, how they are built, and what the mesher leaves to them.
 
 import { describe, expect, it } from "vitest";
-import { COVER, COVER_COLOURS, type Environment, type Grid, SUB } from "../src/world/blocks";
-import { CHUNK, buildChunk } from "../src/world/mesher";
-import { NEAR_SHRUBS_M, Shrubs, shrubGeometry } from "../src/world/shrubs";
-import { SHRUBS, SHRUB_LOOK, TALLEST_SHRUB_M, shrubAt, treeAt } from "../src/world/treeplaces";
+import { COVER, COVER_COLOURS, type Environment, type Grid, SUB, blockHeight, heightAt } from "../src/world/blocks";
+import { Grass, grassAt, tile } from "../src/world/grass";
+import { buildChunk } from "../src/world/mesher";
+import { SIDES, frameOf } from "../src/world/pictures";
+import { SHRUB_REACH_M, plantShrubs, shrubGeometry, shrubSpots } from "../src/world/shrubs";
+import { SHRUBS, SHRUB_TALL, TALLEST_SHRUB_M, shrubAt, treeAt } from "../src/world/treeplaces";
 import { type Species, detailed } from "../src/world/trees";
 
 function greenGrid(environment: Environment, n = 64): Grid {
@@ -52,7 +54,7 @@ describe("shrubs", () => {
       for (const [kind] of SHRUBS[environment]) {
         const g = shrubGeometry(kind);
         g.computeBoundingBox();
-        expect(g.boundingBox!.max.y).toBeCloseTo(SHRUB_LOOK[kind].tall, 5);
+        expect(g.boundingBox!.max.y).toBeCloseTo(SHRUB_TALL[kind], 5);
         expect(g.boundingBox!.max.x).toBeLessThan(0.75);
         const triangles = g.getAttribute("position").count / 3;
         expect(triangles).toBeGreaterThan(200);
@@ -61,27 +63,71 @@ describe("shrubs", () => {
     }
   });
 
-  it("are drawn in full nearby, simply farther on the fine chunks, and by the mesher on the coarse ones", () => {
-    const grid = greenGrid("temperate"), shrubs = new Shrubs(grid);
-    let all = 0, near = 0;
-    for (let iy = 0; iy < grid.ny; iy++) {
-      for (let ix = 0; ix < grid.nx; ix++) {
-        const s = shrubAt(grid, ix, iy);
-        if (s) ((all += 1), (near += Math.hypot(s.x - 300, s.y - 300) < NEAR_SHRUBS_M ? 1 : 0));
+  it("are left to the plantings, not to the ground's mesh", () => {
+    const grid = greenGrid("temperate"), bare = { ...grid, cover: new Uint8Array(grid.cover.length).fill(COVER.soil) };
+    for (const sub of [1, SUB]) expect(buildChunk(grid, 0, 0, sub).indices.length).toBe(buildChunk(bare, 0, 0, sub).indices.length);
+  });
+});
+
+describe("a planting", () => {
+  it("sets out every model that may show around the student, and stands each plant on the ground as drawn", () => {
+    const grid = greenGrid("temperate", 128);
+    for (let i = 0; i < grid.elevation.length; i++) grid.elevation[i] = 100 + 0.37 * (i % 128);
+    const planting = plantShrubs(grid)!, spots = shrubSpots(grid);
+    planting.update(600, 600);
+    const within = (r: number) => spots.filter((s) => Math.hypot(s.x - 600, s.y - 600) < r).length;
+    expect(planting.modelCount).toBeGreaterThanOrEqual(within(SHRUB_REACH_M + 30));
+    expect(planting.modelCount).toBeLessThan(within(SHRUB_REACH_M + 45));
+    const i = spots.findIndex((s) => s.x < 320 && s.y < 320), s = spots[i]!;
+    expect(planting.groundAt(i)).toBe(blockHeight(grid, Math.floor(s.x / 10), Math.floor(s.y / 10), 1));
+    planting.settle("0,0", true);
+    expect(planting.groundAt(i)).toBe(heightAt(grid, s.x, s.y));
+  });
+
+  it("frames its pictures around the whole model from every side", () => {
+    const g = detailed("pine"), f = frameOf(g), pos = g.getAttribute("position");
+    for (let side = 0; side < SIDES; side++) {
+      const a = (side / SIDES) * 2 * Math.PI;
+      for (let i = 0; i < pos.count; i++) {
+        expect(Math.abs(pos.getX(i) * Math.cos(a) - pos.getZ(i) * Math.sin(a))).toBeLessThan(f.across);
+        expect(Math.abs(pos.getY(i) - f.middle)).toBeLessThan(f.up);
       }
     }
-    shrubs.update(300, 300, () => true);
-    expect(shrubs.counts).toEqual({ near, middle: all - near });
-    shrubs.touch();
-    shrubs.update(300, 300, () => false);
-    expect(shrubs.counts).toEqual({ near: 0, middle: 0 });
+    expect(f.across).toBeLessThan(0.3); // and no wider than it must be
+  });
+});
 
-    const bare = { ...grid, cover: new Uint8Array(grid.cover.length).fill(COVER.soil) };
-    const size = (g: Grid, sub: number) => buildChunk(g, 0, 0, sub).indices.length;
-    let first = 0;
-    for (let iy = 0; iy < CHUNK; iy++) for (let ix = 0; ix < CHUNK; ix++) if (shrubAt(grid, ix, iy)) first += 1;
-    expect(size(grid, 1) - size(bare, 1)).toBe(first * 2 * 5 * 6); // two boxes of five faces each
-    expect(size(grid, SUB)).toBe(size(bare, SUB));
+describe("grass", () => {
+  it("grows on patches and vegetation, never on water, rock or stained ground", () => {
+    const n = 4, base = { cover: new Uint8Array(n).fill(COVER.soil), environment: "temperate" as const };
+    base.cover[1] = COVER.vegetation;
+    base.cover[2] = COVER.rock;
+    expect([0, 1, 2].map((i) => grassAt(base, i))).toEqual([0, 0.6, 0]);
+    const grass = new Uint8Array(n).fill(1);
+    expect(grassAt({ ...base, grass }, 0)).toBe(1);
+    expect(grassAt({ ...base, grass, river: new Uint8Array(n).fill(1) }, 0)).toBe(0);
+    expect(grassAt({ ...base, grass, stain: new Int32Array(n).fill(0xffcc00) }, 0)).toBe(0);
+  });
+
+  it("stays on its block and below the student's eyes, and is laid only nearby, not on dug blocks", () => {
+    for (const environment of ENVIRONMENTS) {
+      const g = tile(environment, 5);
+      g.computeBoundingBox();
+      expect(g.boundingBox!.max.y).toBeLessThan(1.3);
+      expect(g.getAttribute("position").count / 3).toBeLessThan(1500);
+      const feet = g.getAttribute("tuft");
+      for (let i = 0; i < feet.count; i++) expect(Math.max(Math.abs(feet.getX(i)), Math.abs(feet.getY(i)))).toBeLessThanOrEqual(2.5);
+    }
+    const grid = greenGrid("forest"), grass = new Grass(grid);
+    grass.update(320, 320);
+    const { near, far } = grass.counts;
+    expect(near).toBeGreaterThan(80);
+    expect(near + far).toBeLessThan(800);
+    grid.dug = new Uint16Array(64 * 64 * SUB * SUB);
+    grid.dug[64 + 128 * 64] = 1;
+    grass.touch();
+    grass.update(320, 320);
+    expect(grass.counts).toEqual({ near: near - 1, far });
   });
 });
 

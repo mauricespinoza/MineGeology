@@ -1,5 +1,5 @@
 // Where trees and shrubs stand: shared by the plants (trees.ts, shrubs.ts) and the mesher, which shades the ground
-// under them and draws the shrubs of the far chunks.
+// under them.
 // Kept free of three.js, as the mesher runs in a worker.
 
 import { COVER, type Grid, SUB, cellHash } from "./blocks";
@@ -35,17 +35,8 @@ export const SHRUBS: Record<Grid["environment"], [ShrubKind, number][]> = {
   forest: [["maqui", 0.4], ["chilco", 0.62], ["helecho", 1]],
 };
 
-/** Main colour of each kind, and its height over its width. */
-export const SHRUB_LOOK: Record<ShrubKind, { colour: number; tall: number }> = {
-  litre: { colour: 0x64803f, tall: 0.8 },
-  colliguay: { colour: 0x8b9a68, tall: 0.95 },
-  romerillo: { colour: 0x86a24c, tall: 0.62 },
-  tola: { colour: 0x8e9160, tall: 0.75 },
-  coiron: { colour: 0xd6bb70, tall: 0.6 },
-  maqui: { colour: 0x4f8a3c, tall: 0.85 },
-  chilco: { colour: 0x5f9447, tall: 0.75 },
-  helecho: { colour: 0x6da046, tall: 0.5 },
-};
+/** Height over width of each kind. */
+export const SHRUB_TALL: Record<ShrubKind, number> = { litre: 0.8, colliguay: 0.95, romerillo: 0.62, tola: 0.75, coiron: 0.6, maqui: 0.85, chilco: 0.75, helecho: 0.5 };
 
 /** No shrub is taller than this, in metres, so that the student (eyes at 4.6 m) sees the rocks over them. */
 export const TALLEST_SHRUB_M = 3.5;
@@ -71,7 +62,7 @@ export function shrubAt(grid: Pick<Grid, "cover" | "nx" | "environment" | "river
     x: ix * grid.cell + width / 2 + room * cellHash(ix, iy, 13),
     y: iy * grid.cell + width / 2 + room * cellHash(ix, iy, 14),
     width,
-    height: Math.min(width * SHRUB_LOOK[kind].tall * (0.85 + 0.35 * cellHash(ix, iy, 15)), TALLEST_SHRUB_M),
+    height: Math.min(width * SHRUB_TALL[kind] * (0.85 + 0.35 * cellHash(ix, iy, 15)), TALLEST_SHRUB_M),
     kind,
   };
 }
