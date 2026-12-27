@@ -1,9 +1,9 @@
 // Turns one chunk of the heightfield into triangles. Pure: it runs in a worker and in tests.
 // World axes follow three.js: x east, y up, z south (so north is -z).
 
-import { COVER, COVER_COLOURS, COVER_PATTERNS, DIRT_COLOUR, GRASS_COLOUR, type Grid, UNKNOWN_ROCK_COLOUR, WATER_COLOUR, blockHeight, cellHash } from "./blocks";
+import { COVER, COVER_COLOURS, COVER_PATTERNS, DIRT_COLOUR, GRASS_COLOUR, type Grid, SUB, UNKNOWN_ROCK_COLOUR, WATER_COLOUR, blockHeight, cellHash } from "./blocks";
 import { PATTERN } from "./rockPattern";
-import { treeAt } from "./treeplaces";
+import { SHRUB_LOOK, shrubAt, treeAt } from "./treeplaces";
 
 /** Chunk size in scenario cells. */
 export const CHUNK = 32;
@@ -44,7 +44,7 @@ class Builder {
     this.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
 
-  /** An axis-aligned box standing on y0, for bushes. */
+  /** An axis-aligned box standing on y0, for the far shrubs. */
   box(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, colour: number, pattern = 0): void {
     this.quad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0], colour, 1, pattern);
     this.quad([x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0], [1, 0, 0], colour, 0.85, pattern);
@@ -68,6 +68,12 @@ class Builder {
 export function mix(a: number, b: number): number {
   const half = (shift: number) => ((((a >> shift) & 255) + ((b >> shift) & 255)) >> 1) << shift;
   return half(16) | half(8) | half(0);
+}
+
+/** A colour as three.js reads it on the plants, for the ground's plain vertex colours: far shrubs match the near ones. */
+function linear(colour: number): number {
+  const ch = (shift: number) => Math.round((((colour >> shift) & 255) / 255) ** 2.2 * 255) << shift;
+  return ch(16) | ch(8) | ch(0);
 }
 
 /** Surface pattern of a cell: its cover's, or its rock's where the rock is bare. */
@@ -127,8 +133,10 @@ export function buildChunk(grid: Grid, cx0: number, cy0: number, sub: number): C
       const x0 = bx * size, x1 = x0 + size;
       const z0 = -by * size, z1 = z0 - size; // z0 south edge, z1 north edge
       const tree = treeAt(grid, ix, iy);
-      // The ground under a crown lies in its shade.
-      const shade = (0.93 + 0.14 * cellHash(bx, by, sub)) * (tree ? 0.74 : 1);
+      // A shrub stands on the first block of some vegetated cells.
+      const shrub = bx % sub === 0 && by % sub === 0 ? shrubAt(grid, ix, iy) : null;
+      // The ground under a crown lies in its shade, and a little under a shrub.
+      const shade = (0.93 + 0.14 * cellHash(bx, by, sub)) * (tree ? 0.74 : shrub && sub === SUB ? 0.88 : 1);
       const wet = grid.river?.[i] ?? 0;
       // Water over the bed of a stream; where it steps down, it falls over the step as a little cascade.
       const top = wet ? WATER_COLOUR[grid.environment] : topColour(grid, ix, iy);
@@ -149,11 +157,12 @@ export function buildChunk(grid: Grid, cx0: number, cy0: number, sub: number): C
         else out.quad([x0, low, a], [x1, low, a], [x1, h, a], [x0, h, a], normal, wall, wallShade * 0.72, wallPattern);
       }
 
-      // One bush on some vegetated cells, drawn with the cell's first block.
-      if (cover === COVER.vegetation && !tree && !wet && bx % sub === 0 && by % sub === 0 && cellHash(ix, iy, 11) < 0.45) {
-        const s = grid.cell * (0.22 + 0.18 * cellHash(ix, iy, 12));
-        const px = x0 + (size - s) * cellHash(ix, iy, 13), pz = z0 - (size - s) * cellHash(ix, iy, 14);
-        if (s <= size) out.box(px, px + s, h, h + 1.5 + 2.0 * cellHash(ix, iy, 15), pz - s, pz, 0x4f7340, COVER_PATTERNS[COVER.vegetation]);
+      // Up close the shrubs are drawn by shrubs.ts; from afar, two steps in the colour of their kind.
+      if (shrub && sub !== SUB) {
+        const c = linear(SHRUB_LOOK[shrub.kind].colour), pattern = COVER_PATTERNS[COVER.vegetation]!;
+        const r = shrub.width / 2, up = shrub.height;
+        out.box(shrub.x - r, shrub.x + r, h, h + up * 0.6, -shrub.y - r, -shrub.y + r, c, pattern);
+        out.box(shrub.x - r * 0.65, shrub.x + r * 0.65, h + up * 0.6, h + up, -shrub.y - r * 0.65, -shrub.y + r * 0.65, c, pattern);
       }
     }
   }
