@@ -78,6 +78,21 @@
     <div id="model3d" hidden></div>
     <aside class="sheet wide" id="avatar" hidden></aside>
     <aside class="sheet" id="rock-card" hidden></aside>
+    <div id="title" hidden>
+      <canvas id="title-canvas" aria-hidden="true"></canvas>
+      <div id="title-top">
+        <button id="title-back" class="stone-btn" type="button" data-icon="back" aria-label="Volver a la portada" title="Volver a la portada" hidden></button>
+        <button id="title-sound" class="stone-btn" type="button" hidden></button>
+      </div>
+      <div id="title-front">
+        <h1 id="title-logo"></h1>
+        <button id="title-play" class="stone-btn" type="button">Elegir escenario</button>
+      </div>
+      <div id="title-pick" hidden>
+        <h2 tabindex="-1">Elige un escenario</h2>
+        <p>Cada variante tiene otra geometría u otros afloramientos, y su propio avance guardado.</p>
+      </div>
+    </div>
     <div id="overlay">
       <div id="overlay-box">
         <div id="overlay-logo"></div>
@@ -100,7 +115,7 @@
         </div>
         <p id="overlay-avatar-row" hidden><button id="overlay-avatar" type="button" data-icon="person" data-caption="Tu geólog@"></button></p>
         <p id="overlay-music-row" hidden><label>Música de fondo <select id="overlay-music"></select></label></p>
-        <p id="overlay-change" hidden><a href="./">Cambiar de escenario</a></p>
+        <p id="overlay-change" hidden><a href="./#escenarios">Cambiar de escenario</a></p>
       </div>
     </div>
     <script type="module" src="/src/main.ts"></script>

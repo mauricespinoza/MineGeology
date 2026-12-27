@@ -18,7 +18,8 @@ import { Model3dView } from "./ui/model3dView";
 import { SectionView } from "./ui/sectionView";
 import { Notebook } from "./ui/notebook";
 import { type IconName, icon } from "./ui/icons";
-import { logoSvg } from "./ui/logo";
+import { logoCanvas } from "./ui/logo";
+import { TitleScreen } from "./title/titleScreen";
 import { Sound } from "./audio/sound";
 import { MusicMenu, musicPicker } from "./ui/musicMenu";
 import { Gyro, gyroAvailable } from "./explore/gyro";
@@ -106,7 +107,7 @@ function drawIcons(root: ParentNode = document): void {
   }
 }
 drawIcons();
-document.getElementById("overlay-logo")!.innerHTML = logoSvg(window.innerWidth < 520 ? 5 : 8);
+document.getElementById("overlay-logo")!.replaceChildren(logoCanvas(false));
 // Touch screens get touch instructions; a mouse and keyboard get the keys.
 document.documentElement.classList.toggle("touch", matchMedia("(pointer: coarse)").matches);
 
@@ -115,8 +116,9 @@ async function start(): Promise<void> {
   const index = await loadIndex();
   if (!params.get("s") && index && index.length > 1) {
     const store = browserStore();
-    show("", "Elige un escenario. Cada variante tiene otra geometría o afloramientos distintos, y su propio avance guardado.");
     renderPicker($("overlay-list"), index, (e) => !!store && !!load(store, e.scenario_id, e.variant));
+    overlay.hidden = true;
+    new TitleScreen($("title"), $("overlay-list"));
     return;
   }
   const folder = (params.get("s") ?? index?.[0]?.folder ?? "quebrada-los-litres-a").replace(/[^a-z0-9-]/g, "");

@@ -345,7 +345,7 @@ body:has(#pad-fly:not([hidden])) #work-button { bottom: 260px; }
 
 /* ---- Title ------------------------------------------------------------------- */
 #overlay-logo { display: flex; justify-content: center; margin: 0 0 6px; }
-#overlay-logo .logo { max-width: 100%; height: auto; filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.35)); }
+#overlay-logo .logo { width: min(100%, 460px); height: auto; }
 #overlay-title:empty { display: none; }
 @media (max-height: 520px) { #overlay-logo .logo { max-height: 56px; width: auto; } }
 
@@ -543,3 +543,47 @@ body.notebook-open #pad-look { right: calc(min(720px, max(360px, 100vw - 330px))
 #spyglass-info button:active { background: rgba(200, 181, 96, 0.85); color: #1c1c1c; }
 body.spyglass #pad-move, body.spyglass #pad-fly, body.spyglass #crosshair, body.spyglass #work-button, body.spyglass #lupa-button, body.spyglass #slope { display: none; }
 @media (max-width: 640px) { body.spyglass #pad-look { bottom: 76px; } #spyglass-info { max-width: calc(100vw - 24px); } }
+
+/* ---- The title and the choice of scenarios ------------------------------- */
+@font-face { font-family: "Jersey 15"; font-display: swap; src: url("../title/jersey-15-latin-400-normal.woff2") format("woff2"); }
+#title { position: fixed; inset: 0; overflow: hidden; background: linear-gradient(#3b8ad0, #8cc4e6 42%, #f6dcb6 68%); }
+#title[hidden], #title [hidden] { display: none; }
+#title-canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 0.6s; }
+#title-canvas.ready { opacity: 1; }
+/* The land darkens behind the list, so that it reads well. */
+#title::after { content: ""; position: absolute; inset: 0; background: rgba(16, 20, 24, 0.5); opacity: 0; transition: opacity 0.6s; pointer-events: none; }
+#title.picking::after { opacity: 1; }
+#title-front, #title-pick, #title-top { position: absolute; z-index: 1; }
+#title-front { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: space-between; box-sizing: border-box; padding: max(5vh, calc(env(safe-area-inset-top) + 12px)) 16px max(6vh, calc(env(safe-area-inset-bottom) + 20px)); pointer-events: none; }
+#title-front > * { pointer-events: auto; }
+#title-logo { margin: 0; width: min(100%, 440px); animation: logo-drop 0.7s cubic-bezier(0.3, 1.5, 0.5, 1) both; }
+#title-logo .logo { display: block; width: 100%; height: auto; }
+@keyframes logo-drop { from { transform: translateY(-120%); } }
+/* A slab of stone with a lit edge above and a dark one below, that sinks when pressed. */
+.stone-btn { font: 400 32px/1 "Jersey 15", ui-monospace, monospace; color: #fff; text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.55); background: #7b7f82; border: 3px solid #14110f; border-radius: 0; box-shadow: inset 3px 3px 0 rgba(255, 255, 255, 0.38), inset -3px -5px 0 rgba(0, 0, 0, 0.34); cursor: pointer; }
+.stone-btn:active { box-shadow: inset 3px 5px 0 rgba(0, 0, 0, 0.34); }
+.stone-btn:focus-visible, .pick:focus-visible { outline: 3px solid #ffe27a; outline-offset: 2px; }
+#title-play { width: min(100%, 320px); padding: 15px 18px 18px; background: #4f9440; }
+#title-top { top: max(10px, env(safe-area-inset-top)); left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right)); z-index: 2; display: flex; justify-content: space-between; pointer-events: none; }
+#title-top button { width: 48px; height: 48px; padding: 0; display: flex; align-items: center; justify-content: center; pointer-events: auto; }
+#title-sound { margin-left: auto; }
+#title-pick { inset: 0; display: flex; flex-direction: column; align-items: center; box-sizing: border-box; padding: max(14px, env(safe-area-inset-top)) 14px 0; animation: pick-rise 0.45s ease-out both; }
+@keyframes pick-rise { from { transform: translateY(40px); opacity: 0; } }
+#title-pick h2 { margin: 4px 56px 6px; font: 400 34px/1.1 "Jersey 15", ui-monospace, monospace; text-align: center; text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.6); outline: none; }
+#title-pick > p { margin: 6px 0 4px; max-width: 520px; font-size: 14px; line-height: 1.4; text-align: center; text-shadow: 0 1px 3px #000; }
+#title-pick #overlay-list { width: min(100%, 560px); flex: 1; min-height: 0; max-height: none; align-content: start; margin: 8px 0 0; padding-bottom: max(20px, env(safe-area-inset-bottom)); }
+#title-pick .pick-card { background: rgba(34, 36, 38, 0.93); border: 3px solid #14110f; border-radius: 0; box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.14), inset -2px -3px 0 rgba(0, 0, 0, 0.35); padding: 12px 14px 14px; }
+#title-pick .pick-head { margin-bottom: 6px; }
+#title-pick .pick-head b { font: 400 26px/1.1 "Jersey 15", ui-monospace, monospace; }
+#title-pick .pick { font: 400 22px/1 "Jersey 15", ui-monospace, monospace; padding: 10px 14px 12px; color: #fff; text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.55); background: #4f9440; border: 2px solid #14110f; border-radius: 0; box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.35), inset -2px -3px 0 rgba(0, 0, 0, 0.3); }
+#title-pick .pick:active { box-shadow: inset 2px 3px 0 rgba(0, 0, 0, 0.34); }
+/* Wide screens: the logo and the button on the left, the geologist on the right. */
+@media (min-aspect-ratio: 1/1) {
+  #title-front { right: auto; width: 50vw; justify-content: center; gap: clamp(18px, 7vh, 60px); padding: 12px 0 12px max(4vw, env(safe-area-inset-left)); }
+  #title-logo { width: min(100%, 74vh, 760px); }
+}
+@media (max-height: 520px) {
+  #title-pick h2 { margin: 0 56px 2px; font-size: 28px; }
+  #title-pick > p { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { #title-logo, #title-pick { animation: none; } #title-canvas, #title::after { transition: none; } }
