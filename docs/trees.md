@@ -19,7 +19,7 @@ Each tree:
 
 ## Performance
 
-Cerro Pizarras has about 35 000 trees (14 100 pines, 11 900 native, 5 900 eucalyptus, 2 700 sclerophyllous); Quebrada Los Litres about 1 700. Within 240 m of the student they are drawn with a few boxes each, one instanced mesh per species: about 1 000 trees in the forest (and within 95 m in full, see `shrubs-and-foliage.md`). Farther away they are drawn as a trunk and one crown box, shaped and coloured by species, in a single instanced mesh. The near set is refreshed when the student has moved 35 m: the trees that come near are hidden from the far mesh and written into the near ones. In all there are at most six draw calls for the trees.
+Cerro Pizarras has about 35 000 trees (14 100 pines, 11 900 native, 5 900 eucalyptus, 2 700 sclerophyllous); Quebrada Los Litres about 1 700. How they are drawn near and far is in `far-plants-and-grass.md`.
 
 ![Forest: plantation stands of pine and eucalyptus and patches of native forest, from the air; a eucalyptus stand from the ground](img/trees-forest.jpg)
 
