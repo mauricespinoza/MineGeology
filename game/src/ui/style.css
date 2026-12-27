@@ -554,7 +554,7 @@ body.spyglass #pad-move, body.spyglass #pad-fly, body.spyglass #crosshair, body.
 #title::after { content: ""; position: absolute; inset: 0; background: rgba(16, 20, 24, 0.5); opacity: 0; transition: opacity 0.6s; pointer-events: none; }
 #title.picking::after { opacity: 1; }
 #title-front, #title-pick, #title-top { position: absolute; z-index: 1; }
-#title-front { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: space-between; box-sizing: border-box; padding: max(5vh, calc(env(safe-area-inset-top) + 12px)) 16px max(6vh, calc(env(safe-area-inset-bottom) + 20px)); pointer-events: none; }
+#title-front { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: space-between; box-sizing: border-box; padding: calc(max(10px, env(safe-area-inset-top)) + 60px) 16px max(6vh, calc(env(safe-area-inset-bottom) + 20px)); pointer-events: none; }
 #title-front > * { pointer-events: auto; }
 #title-logo { margin: 0; width: min(100%, 440px); animation: logo-drop 0.7s cubic-bezier(0.3, 1.5, 0.5, 1) both; }
 #title-logo .logo { display: block; width: 100%; height: auto; }
@@ -566,7 +566,12 @@ body.spyglass #pad-move, body.spyglass #pad-fly, body.spyglass #crosshair, body.
 #title-play { width: min(100%, 320px); padding: 15px 18px 18px; background: #4f9440; }
 #title-top { top: max(10px, env(safe-area-inset-top)); left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right)); z-index: 2; display: flex; justify-content: space-between; pointer-events: none; }
 #title-top button { width: 48px; height: 48px; padding: 0; display: flex; align-items: center; justify-content: center; pointer-events: auto; }
+/* The icon may be redrawn between the touch and the click: the button itself must be what was touched. */
+#title-top button * { pointer-events: none; }
 #title-sound { margin-left: auto; }
+#title-sound span { display: none; font-size: 20px; }
+#title:not(.picking) #title-sound.waiting { width: auto; gap: 8px; padding: 0 12px; }
+#title:not(.picking) #title-sound.waiting span { display: inline; }
 #title-pick { inset: 0; display: flex; flex-direction: column; align-items: center; box-sizing: border-box; padding: max(14px, env(safe-area-inset-top)) 14px 0; animation: pick-rise 0.45s ease-out both; }
 @keyframes pick-rise { from { transform: translateY(40px); opacity: 0; } }
 #title-pick h2 { margin: 4px 56px 6px; font: 400 34px/1.1 "Jersey 15", ui-monospace, monospace; text-align: center; text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.6); outline: none; }

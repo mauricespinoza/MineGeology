@@ -84,6 +84,8 @@ export class Sound {
   style: MusicStyle = "calma";
   /** On the title and the choice of scenarios a tune of their own plays, whatever the style chosen for the field. */
   theme = false;
+  /** Called when the sound begins or stops by itself, as when the browser lets it start. */
+  onState: () => void = () => {};
 
   constructor() {
     let saved: string | null = null;
@@ -219,6 +221,7 @@ export class Sound {
     const ctx = (this.ctx = new AC({ latencyHint: "playback" }));
     // A context the system interrupts (a call, Siri, another app) is woken by the next tap.
     ctx.onstatechange = () => {
+      if (this.ctx === ctx) this.onState();
       if (this.ctx === ctx && ctx.state !== "running" && ctx.state !== "closed" && document.visibilityState === "visible" && this.enabled) void ctx.resume().catch(() => {});
     };
     this.master = ctx.createGain();
