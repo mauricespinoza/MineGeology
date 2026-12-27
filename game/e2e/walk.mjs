@@ -25,6 +25,11 @@ const check = (ok, message) => {
 
 await page.goto(url);
 if (!url.includes("s=")) {
+  // The title comes first, and its button leads to the list of scenarios.
+  await page.waitForSelector("#title-play", { timeout: 60000 });
+  check(!(await page.isVisible(".pick")), "the title comes before the list of scenarios");
+  await page.click("#title-play");
+  check(await page.waitForFunction(() => window.__title?.sound.playing, null, { timeout: 20000 }).then(() => true, () => false), "the music of the title starts with the tap on its button");
   // The start screen lists the published scenarios; the walk below is written for scenario 1.
   await page.waitForSelector("#overlay-list:not([hidden]) .pick", { timeout: 60000 });
   const cards = await page.$$eval(".pick-card", (els) => els.map((e) => e.querySelector("b").textContent));

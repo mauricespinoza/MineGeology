@@ -11,6 +11,8 @@
 // suspend the audio, and Safari sometimes leaves it "interrupted", or running but silent. So every tap or key
 // wakes the sound up again, and a context that will not come back is replaced by a new one.
 
+import { type ThemeNote, THEME_STEP_S, themeStep } from "./theme";
+
 const KEY = "geomapper:sound";
 /** Loudness of the streams and of the splashes when wading: 30 % below the first version, which was too loud. */
 export const WATER_VOLUME = 0.7;
@@ -80,6 +82,8 @@ export class Sound {
   private waking = false;
   enabled: boolean;
   style: MusicStyle = "calma";
+  /** On the title and the choice of scenarios a tune of their own plays, whatever the style chosen for the field. */
+  theme = false;
 
   constructor() {
     let saved: string | null = null;
@@ -274,12 +278,13 @@ export class Sound {
     if (this.styleBus?.context === ctx) this.fadeOutStyle(); // music left over from before the sound was turned off
     const gen = ++this.musicGen;
     const bus = (this.styleBus = ctx.createGain());
-    const wet = { lofi: 0.12, calma: 0.55, andina: 0.3, naturaleza: 0.3 }[this.style];
+    const wet = this.theme ? 0.35 : { lofi: 0.12, calma: 0.55, andina: 0.3, naturaleza: 0.3 }[this.style];
     this.wet!.gain.setTargetAtTime(wet, ctx.currentTime, 0.4);
     bus.gain.setValueAtTime(0, ctx.currentTime);
     bus.gain.linearRampToValueAtTime(1, ctx.currentTime + 1.2);
     bus.connect(this.music!);
-    if (this.style === "calma") this.calm(gen, bus);
+    if (this.theme) this.titleTune(gen, bus);
+    else if (this.style === "calma") this.calm(gen, bus);
     else if (this.style === "lofi") this.lofi(gen, bus);
     else if (this.style === "andina") this.andean(gen, bus);
   }
@@ -301,6 +306,41 @@ export class Sound {
       this.later(90, tick);
     };
     tick();
+  }
+
+  /** The tune of the title (see theme.ts): a kalimba over plucked strings, a round bass and a soft shaker. */
+  private titleTune(gen: number, bus: GainNode): void {
+    const ctx = this.ctx!, tone = ctx.createBiquadFilter(), level = ctx.createGain();
+    tone.type = "lowpass";
+    tone.frequency.value = 3200;
+    level.gain.value = 1.5;
+    tone.connect(level).connect(bus);
+    const play = ({ voice, midi: m, beats, level: v }: ThemeNote, t: number) => {
+      const seconds = beats * THEME_STEP_S * 2;
+      if (voice === "kalimba") this.kalimba(midi(m), t, v, tone);
+      else if (voice === "strings") this.pluck(midi(m), t, 0.9, 0.11 * v, 1100, tone);
+      else if (voice === "bass") this.bass(midi(m), t, seconds, tone);
+      else if (voice === "shaker") this.hat(t, tone, v);
+      else this.bombo(t, v, tone);
+    };
+    this.beat(gen, THEME_STEP_S, (n, t) => {
+      for (const note of themeStep(n)) play(note, t + (n % 2 ? THEME_STEP_S * 0.18 : 0)); // a light swing
+    });
+  }
+
+  /** A thumb piano: a pure tone with a short, glassy overtone. */
+  private kalimba(f: number, t: number, level: number, out: AudioNode): void {
+    const ctx = this.ctx!;
+    for (const [mult, v, decay] of [[1, 0.34, 1.3], [2, 0.07, 0.5], [5.4, 0.045, 0.12]] as const) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = f * mult;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(v * level, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0005, t + decay);
+      o.connect(g).connect(out);
+      o.start(t);
+      o.stop(t + decay + 0.05);
+    }
   }
 
   /** Calma: slow, soft notes of the scale over a quiet drone. */

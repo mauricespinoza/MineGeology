@@ -21,6 +21,7 @@ const check = (ok, message) => {
 };
 
 await page.goto(base);
+await page.click("#title-play"); // the title, before the list of scenarios
 await page.waitForSelector("#overlay-list:not([hidden]) .pick", { timeout: 60000 });
 await Promise.all([page.waitForNavigation(), page.click('.pick[data-folder="estero-las-tobas-a"]')]);
 await page.waitForFunction(() => window.__geomapper && !document.getElementById("overlay-second").hidden, null, { timeout: 60000 });
