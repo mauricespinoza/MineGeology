@@ -311,7 +311,8 @@ export class TitleScene {
     this.last = performance.now();
     const tick = (now: number) => {
       this.frame = requestAnimationFrame(tick);
-      const dt = Math.min((now - this.last) / 1000, 0.1);
+      // The first frame may be stamped before the scene was built: time never runs backwards.
+      const dt = Math.min(Math.max((now - this.last) / 1000, 0), 0.1);
       this.last = now;
       this.step(dt);
       // A slow phone gets fewer pixels, and then no shadows, before it gets a jerky title.

@@ -1,5 +1,5 @@
-// The first screen: the logo over the geologist at work, a button, and behind it the choice of scenarios with its
-// music. The logo and the button are there at once; the 3D scene comes in when it is ready, or not at all where
+// The first screen: the logo over the geologist at work, a button, and behind it the choice of scenarios, with
+// one tune over both. The logo and the button are there at once; the 3D scene comes in when it is ready, or not at all where
 // there is no WebGL.
 
 import { Sound } from "../audio/sound";
@@ -24,7 +24,6 @@ export class TitleScreen {
     el("#title-pick").append(list);
     el("#title-logo").append(logoCanvas(true));
     el("#title-play").onclick = () => {
-      this.sound.start(); // inside the tap, the only moment a phone lets the music begin
       location.hash = PICKING;
       this.show();
     };
@@ -32,21 +31,42 @@ export class TitleScreen {
       history.replaceState(null, "", location.pathname + location.search);
       this.show();
     };
-    const button = el("#title-sound");
-    const showSound = () => {
-      button.innerHTML = icon(this.sound.enabled ? "soundOn" : "soundOff");
-      button.title = button.ariaLabel = this.sound.enabled ? "Apagar la música" : "Encender la música";
-    };
-    button.onclick = () => (this.sound.setEnabled(!this.sound.enabled), showSound());
-    showSound();
+    this.music(el("#title-sound"));
     window.addEventListener("hashchange", () => this.show());
-    // Coming back from a scenario there has been no tap yet: the first one, wherever it falls, begins the music.
-    root.addEventListener("click", (e) => {
-      if (this.picking && !button.contains(e.target as Node) && !this.sound.playing) this.sound.start();
-    });
     root.hidden = false;
     this.show();
     void this.build(el("#title-canvas") as HTMLCanvasElement);
+  }
+
+  /**
+   * One tune from the logo to the choice of scenarios. It tries to begin at once, which some browsers allow; phones
+   * keep it silent until the first tap, so that tap, wherever it falls, begins it, and the button says so meanwhile.
+   */
+  private music(button: HTMLElement): void {
+    const { sound } = this;
+    const draw = () => {
+      const waiting = sound.enabled && !sound.playing;
+      button.innerHTML = icon(sound.enabled ? "soundOn" : "soundOff") + (waiting ? "<span>Toca para oír la música</span>" : "");
+      button.classList.toggle("waiting", waiting);
+      button.title = button.ariaLabel = waiting ? "Toca para oír la música" : sound.enabled ? "Apagar la música" : "Encender la música";
+    };
+    // Sound wakes up on any touch, before the click arrives: the button must know how things were when it was pressed.
+    let playing = false;
+    for (const type of ["pointerdown", "keydown"]) button.addEventListener(type, () => (playing = sound.playing));
+    button.onclick = () => {
+      if (sound.enabled && !playing) sound.start();
+      else sound.setEnabled(!sound.enabled);
+      playing = sound.enabled;
+      draw();
+    };
+    for (const type of ["touchend", "click"]) {
+      this.root.addEventListener(type, (e) => {
+        if (!button.contains(e.target as Node) && !sound.playing) sound.start();
+      });
+    }
+    sound.onState = draw;
+    sound.start();
+    draw();
   }
 
   private get picking(): boolean {
@@ -57,7 +77,7 @@ export class TitleScreen {
     const on = this.picking, el = (id: string) => this.root.querySelector<HTMLElement>(id)!;
     this.root.classList.toggle("picking", on);
     el("#title-front").hidden = on;
-    el("#title-pick").hidden = el("#title-back").hidden = el("#title-sound").hidden = !on;
+    el("#title-pick").hidden = el("#title-back").hidden = !on;
     if (on) el("#title-pick h2").focus({ preventScroll: true });
     this.scene?.setPicking(on);
   }
