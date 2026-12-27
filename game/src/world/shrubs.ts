@@ -1,17 +1,14 @@
 // The shrubs around the student: eight kinds, two or three to each environment (see treeplaces.ts), built of small
-// clumps of leaves, stems, blades and flowers. Those nearby are drawn in full; the rest of the finely drawn ground
-// carries a simpler dome of a few clumps, and the far chunks a plain stepped block that the mesher draws.
+// clumps of leaves, stems, blades and flowers. Far away a picture of the same shrub takes its place (see planting.ts).
 
 import * as THREE from "three";
-import { type Grid, SUB, blockHeight, cellHash } from "./blocks";
-import { type Part, type Vec3, crown, foliage, limb, merge, seeded } from "./foliage";
-import { CHUNK } from "./mesher";
-import { SHRUBS, SHRUB_LOOK, type Shrub, type ShrubKind, shrubAt } from "./treeplaces";
+import { type Grid, cellHash } from "./blocks";
+import { type Part, type Vec3, crown, limb, merge, seeded } from "./foliage";
+import { type Plant, Planting } from "./planting";
+import { SHRUB_TALL, type ShrubKind, shrubAt } from "./treeplaces";
 
-/** Shrubs are drawn in full within this distance of the student. */
-export const NEAR_SHRUBS_M = 120;
-/** The two sets are drawn up again when the student has moved this far. */
-const REFRESH_M = 20;
+/** Shrubs are models up to this distance from the eye, and pictures of the same models beyond it. */
+export const SHRUB_REACH_M = 85;
 
 /** Stems fanning out from the foot to a ring of radius `reach` at height `top`. */
 function stems(r: () => number, n: number, reach: number, top: number, thick: number, colour: number): Part[] {
@@ -50,11 +47,11 @@ function arches(r: () => number, n: number, reach: [number, number], top: [numbe
   return parts;
 }
 
-/** A shrub drawn in full, in units of its width, and as tall as SHRUB_LOOK says. */
+/** A shrub drawn in full, in units of its width, and as tall as SHRUB_TALL says. */
 export function shrubGeometry(kind: ShrubKind): THREE.BufferGeometry {
   const g = shape(kind);
   g.computeBoundingBox();
-  return g.scale(1, SHRUB_LOOK[kind].tall / g.boundingBox!.max.y, 1);
+  return g.scale(1, SHRUB_TALL[kind] / g.boundingBox!.max.y, 1);
 }
 
 function shape(kind: ShrubKind): THREE.BufferGeometry {
@@ -108,97 +105,22 @@ function shape(kind: ShrubKind): THREE.BufferGeometry {
   }
 }
 
-/** A shrub from farther away: a few clumps over a heart, in units of its width and height; coloured by its kind. */
-function dome(): THREE.BufferGeometry {
-  return merge(crown(seeded(7), { centre: [0, 0.45, 0], radii: [0.46, 0.5, 0.46], clumps: 5, size: [0.42, 0.56], colours: [0xffffff], from: -0.3, heart: 0.6 }));
+/** Every shrub of the land, the same each time for the same scenario. */
+export function shrubSpots(grid: Grid): Plant<ShrubKind>[] {
+  const spots: Plant<ShrubKind>[] = [];
+  for (let iy = 0; iy < grid.ny; iy++) {
+    for (let ix = 0; ix < grid.nx; ix++) {
+      const s = shrubAt(grid, ix, iy);
+      if (!s) continue;
+      const h = (salt: number) => cellHash(ix, iy, salt), shade = 0.86 + 0.26 * h(17), warm = 0.95 + 0.1 * h(18);
+      spots.push({ x: s.x, y: s.y, kind: s.kind, width: s.width, height: s.height / SHRUB_TALL[s.kind], turn: 2 * Math.PI * h(19), leanX: 0, leanZ: 0, tint: [shade * warm, shade, shade * (2 - warm)] });
+    }
+  }
+  return spots;
 }
 
-interface Spot extends Shrub {
-  ix: number;
-  iy: number;
-}
-
-export class Shrubs {
-  readonly group = new THREE.Group();
-  /** Shrubs of each chunk, by the chunk's key in World. */
-  private readonly byChunk = new Map<string, Spot[]>();
-  private readonly near = new Map<ShrubKind, THREE.InstancedMesh>();
-  private readonly middle: THREE.InstancedMesh;
-  private readonly leaves = foliage(0.15, 0.05, 0.09);
-  private last: { x: number; y: number } | null = null;
-  private stale = true;
-
-  constructor(private readonly grid: Grid) {
-    const totals = new Map<ShrubKind, number>();
-    for (let iy = 0; iy < grid.ny; iy++) {
-      for (let ix = 0; ix < grid.nx; ix++) {
-        const shrub = shrubAt(grid, ix, iy);
-        if (!shrub) continue;
-        const key = `${Math.floor(ix / CHUNK) * CHUNK},${Math.floor(iy / CHUNK) * CHUNK}`;
-        if (!this.byChunk.has(key)) this.byChunk.set(key, []);
-        this.byChunk.get(key)!.push({ ...shrub, ix, iy });
-        totals.set(shrub.kind, (totals.get(shrub.kind) ?? 0) + 1);
-      }
-    }
-    const mesh = (geometry: THREE.BufferGeometry, count: number) => {
-      const m = new THREE.InstancedMesh(geometry, this.leaves.material, Math.max(count, 1));
-      m.setColorAt(0, new THREE.Color(1, 1, 1)); // so that the first frame already compiles with colours
-      m.count = 0;
-      m.frustumCulled = false; // the instances move with the student; the mesh's own bounds would not
-      this.group.add(m);
-      return m;
-    };
-    for (const [kind] of SHRUBS[grid.environment]) if (totals.has(kind)) this.near.set(kind, mesh(shrubGeometry(kind), totals.get(kind)!));
-    this.middle = mesh(dome(), [...totals.values()].reduce((a, b) => a + b, 0));
-  }
-
-  /** How many shrubs are drawn in full, and simply. */
-  get counts(): { near: number; middle: number } {
-    return { near: [...this.near.values()].reduce((n, m) => n + m.count, 0), middle: this.middle.count };
-  }
-
-  /** The finely drawn chunks, or the ground in them, have changed. */
-  touch(): void {
-    this.stale = true;
-  }
-
-  /** Draws the shrubs of the finely drawn chunks around x, y; cheap to call every frame. */
-  update(x: number, y: number, isFine: (chunk: string) => boolean): void {
-    if (!this.stale && this.last && Math.hypot(x - this.last.x, y - this.last.y) < REFRESH_M) return;
-    this.stale = false;
-    this.last = { x, y };
-    for (const mesh of this.near.values()) mesh.count = 0;
-    this.middle.count = 0;
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), colour = new THREE.Color();
-    for (const [key, spots] of this.byChunk) {
-      if (!isFine(key)) continue;
-      for (const s of spots) {
-        const h = (salt: number) => cellHash(s.ix, s.iy, salt);
-        const close = (s.x - x) ** 2 + (s.y - y) ** 2 < NEAR_SHRUBS_M * NEAR_SHRUBS_M;
-        const mesh = close ? this.near.get(s.kind)! : this.middle;
-        const look = SHRUB_LOOK[s.kind], shade = 0.86 + 0.26 * h(17), warm = 0.95 + 0.1 * h(18);
-        const ground = blockHeight(this.grid, s.ix * SUB, s.iy * SUB, SUB); // it sinks with a block that is dug
-        m.compose(new THREE.Vector3(s.x, ground, -s.y), q.setFromAxisAngle(up, 2 * Math.PI * h(19)), new THREE.Vector3(s.width, close ? s.height / look.tall : s.height, s.width));
-        if (close) colour.setRGB(1, 1, 1);
-        else colour.setHex(look.colour);
-        mesh.setMatrixAt(mesh.count, m);
-        mesh.setColorAt(mesh.count, colour.setRGB(colour.r * shade * warm, colour.g * shade, colour.b * shade * (2 - warm)));
-        mesh.count += 1;
-      }
-    }
-    for (const mesh of [...this.near.values(), this.middle]) {
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.instanceColor!.needsUpdate = true;
-    }
-  }
-
-  /** The wind. */
-  animate(dt: number): void {
-    this.leaves.time.value += dt;
-  }
-
-  /** Plain clumps from now on, on a device too slow for the leaves. */
-  leavesOff(): void {
-    this.leaves.leavesOff();
-  }
+/** The shrubs of the land; null where there are none. */
+export function plantShrubs(grid: Grid): Planting<ShrubKind> | null {
+  const spots = shrubSpots(grid);
+  return spots.length ? new Planting(grid, spots, shrubGeometry, { reach: SHRUB_REACH_M, still: 0.15, sway: 0.05, leafM: 0.09 }) : null;
 }

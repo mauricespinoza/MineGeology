@@ -11,8 +11,11 @@ import { EYE_HEIGHT } from "../explore/movement";
 import { surfaceMaterial } from "./materials";
 import { CHUNK, type ChunkMesh, buildChunk } from "./mesher";
 import { addRockPatterns } from "./rockPattern";
-import { Forest, treeSpots } from "./trees";
-import { Shrubs } from "./shrubs";
+import { VIEW } from "./foliage";
+import { Grass } from "./grass";
+import type { Planting } from "./planting";
+import { plantShrubs } from "./shrubs";
+import { plantTrees } from "./trees";
 import { Spyglass } from "./spyglass";
 import { Clouds } from "./clouds";
 import { SUN_DIRECTION, Sun } from "./sun";
@@ -117,24 +120,27 @@ export class World {
     this.resize();
   }
 
-  /** The trees of a forest, and the few of temperate land (see trees.ts). */
-  private forest: Forest | null = null;
-  /** The shrubs around the student (see shrubs.ts); the mesher draws the far ones. */
-  private shrubs: Shrubs | null = null;
+  /** The trees and the shrubs (see trees.ts, shrubs.ts). */
+  private readonly plants: Planting<string>[] = [];
+  /** The blades of grass around the eye (see grass.ts). */
+  private grass: Grass | null = null;
   /** Clouds drifting slowly over the area (see clouds.ts). */
   private clouds: Clouds | null = null;
   /** The sun in the sky, where the light comes from (see sun.ts). */
   private readonly sun = new Sun();
 
   private plant(grid: Grid): void {
-    if (grid.cover.includes(COVER.vegetation)) {
-      this.shrubs = new Shrubs(grid);
-      this.scene.add(this.shrubs.group);
+    for (const planting of [plantTrees(grid), plantShrubs(grid)]) {
+      if (!planting) continue;
+      planting.takePictures(this.renderer);
+      this.plants.push(planting);
+      this.scene.add(planting.group);
     }
-    const spots = treeSpots(grid);
-    if (!spots.length) return;
-    this.forest = new Forest(spots);
-    this.scene.add(this.forest.group);
+    // A phone may drop what the graphics chip holds while the app is in the background: take the pictures again.
+    this.renderer.domElement.addEventListener("webglcontextrestored", () => this.plants.forEach((p) => p.takePictures(this.renderer)));
+    if (!grid.cover.includes(COVER.vegetation) && !grid.grass) return;
+    this.grass = new Grass(grid);
+    this.scene.add(this.grass.group);
   }
 
   /** Puts a flag at each station: x, y in model metres, colour of its unit (white while unassigned). */
@@ -263,8 +269,9 @@ export class World {
 
   /** Moves the arm and the chips; `walking` makes the arm bob. Call once a frame. */
   animate(dt: number, walking: boolean): void {
-    this.forest?.animate(dt);
-    this.shrubs?.animate(dt);
+    for (const p of this.plants) p.animate(dt);
+    this.grass?.animate(dt);
+    if (this.reach < VIEW.reach.value) VIEW.reach.value = Math.max(this.reach, VIEW.reach.value - 0.1 * dt); // unnoticed
     this.patterns.time = (this.patterns.time + dt) % 3600;
     this.clouds?.animate(dt, this.camera);
     this.sun.animate(this.camera);
@@ -317,6 +324,7 @@ export class World {
     this.camera.aspect = this.handCamera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.handCamera.updateProjectionMatrix();
+    VIEW.pixels.value = this.renderer.domElement.height;
   }
 
   private toMesh(mesh: ChunkMesh): THREE.Mesh {
@@ -344,13 +352,13 @@ export class World {
         chunk.fine.geometry.dispose();
         chunk.fine = mesh;
         this.scene.add(mesh);
-        this.shrubs?.touch();
+        this.groundChanged(chunk);
         this.pending -= 1;
         if (this.pending === 0) this.whenIdle?.();
         return;
       }
       chunk.fine = mesh;
-      this.shrubs?.touch();
+      this.groundChanged(chunk);
     } else {
       mesh.geometry.dispose(); // released while it was being built
       return;
@@ -359,6 +367,12 @@ export class World {
     this.scene.add(mesh);
     this.pending -= 1;
     if (this.pending === 0) this.whenIdle?.();
+  }
+
+  /** The plants of a chunk stand on the ground as it is drawn now, finely or coarsely. */
+  private groundChanged(chunk: Chunk): void {
+    for (const p of this.plants) p.settle(`${chunk.cx},${chunk.cy}`, !!chunk.fine);
+    this.grass?.touch();
   }
 
   private request(r: Request): void {
@@ -450,7 +464,6 @@ export class World {
 
   /** Choose the level of detail of each chunk for a student at model x, y. Call a few times a second. */
   update(x: number, y: number, fine = true, heading = 0): void {
-    this.forest?.update(x, y, fine);
     const half = (CHUNK * this.grid.cell) / 2;
     const looked = this.spyglassPower > 0 && fine ? this.chunksInSight(x, y, heading) : null;
     for (const chunk of this.chunks.values()) {
@@ -466,14 +479,14 @@ export class World {
           this.scene.remove(chunk.fine);
           chunk.fine.geometry.dispose();
           chunk.fine = null;
-          this.shrubs?.touch();
+          this.groundChanged(chunk);
         }
       }
       const visible = distance < this.viewDistance;
       if (chunk.fine) chunk.fine.visible = visible;
       if (chunk.coarse) chunk.coarse.visible = visible && !chunk.fine;
     }
-    this.shrubs?.update(x, y, (key) => !!this.chunks.get(key)?.fine);
+    for (const p of this.plants) p.update(x, y);
   }
 
   /** Place the camera at model x, y (metres east and north), eye elevation, heading and pitch in degrees. */
@@ -517,18 +530,20 @@ export class World {
   }
 
   /**
-   * Adaptive quality: after about two seconds of frames slower than 20 per second the rock patterns and
-   * the leaves are switched off, so a weak tablet keeps walking smoothly with plain block colours. Call once a frame with its duration.
+   * Adaptive quality: after about two seconds of frames slower than 20 per second the rock patterns are
+   * switched off, and if that is not enough plants turn into pictures nearer by, so a weak tablet keeps walking smoothly with plain block colours. Call once a frame with its duration.
    */
   watchSpeed(dt: number): void {
-    if (!this.patterns.enabled || dt <= 0) return;
+    if (this.reach <= 0.5 || dt <= 0) return;
     if (dt > 0.05) ((this.slowTime += dt), (this.fastTime = 0));
     else if ((this.fastTime += dt) > 1) this.slowTime = 0;
     if (this.slowTime <= 2) return;
-    this.patterns.enabled = false;
-    this.forest?.leavesOff();
-    this.shrubs?.leavesOff();
+    this.slowTime = 0;
+    if (this.patterns.enabled) this.patterns.enabled = false;
+    else this.reach -= 0.25;
   }
+  /** Where VIEW.reach is heading. */
+  private reach = 1;
 
   /** Zooms the view by `factor`, within ZOOM_MIN and ZOOM_MAX. */
   zoomBy(factor: number, force = false): void {
@@ -584,8 +599,15 @@ export class World {
   }
 
   render(): void {
+    if (this.grass) {
+      this.grass.group.visible = !this.spyglassPower;
+      this.grass.update(this.camera.position.x, -this.camera.position.z);
+    }
     if (this.spyglassPower > 0) {
+      const { width, height } = this.renderer.domElement;
+      VIEW.pixels.value = 2 * Math.ceil(height / Spyglass.pixelFor(width, height)); // it draws a smaller picture
       (this.spyglass ??= new Spyglass()).render(this.renderer, this.scene, this.camera);
+      VIEW.pixels.value = height;
       return;
     }
     this.renderer.render(this.scene, this.camera);

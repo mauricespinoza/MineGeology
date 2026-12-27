@@ -20,19 +20,8 @@ They stand on the same cells as before (`shrubAt` in `treeplaces.ts`), and are n
 
 **Trees** (`game/src/world/trees.ts`): the same five species, places and heights, with tapering, forking trunks and crowns of 20 to 50 clumps. Their greens are somewhat lighter, since the crowns looked almost black.
 
-**Leaves** (`game/src/world/foliage.ts`): the shader works them out from the position on each face, so there is no texture to blur: they stay sharp at any zoom. Leaves smaller than a pixel fade into the plain colour, so far crowns do not shimmer.
-
-## Performance
-
-| Distance | Trees | Shrubs |
-| --- | --- | --- |
-| Near | in full, to 95 m | in full, to 120 m |
-| Middle | a few boxes with leaves, to 240 m | a simple dome, on the finely drawn chunks |
-| Far | a trunk and one box | two steps, in the chunk mesh |
-
-Triangles drawn, before and after, at the same viewpoints: forest 1.04-1.11 M to 1.06-1.21 M; temperate 0.12-0.33 M to 0.20-0.46 M; desert 0.09-0.13 M to 0.10-0.15 M. On a device that stays below 20 frames per second the leaves are switched off together with the rock patterns.
+**Leaves** (`game/src/world/foliage.ts`): the shader works them out from the position on each face, so there is no texture to blur. How large they are drawn follows the distance, see `far-plants-and-grass.md`.
 
 ## Left open
 
 - The frame rate on a real phone or tablet has not been measured; the checks ran on a software renderer.
-- Trees do not sink when the block under them is dug.
